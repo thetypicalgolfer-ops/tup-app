@@ -27,6 +27,7 @@
   article h1 { font:700 28px/1.15 "Arial Narrow", "Helvetica Neue", sans-serif; color:var(--navy); text-transform:uppercase; margin:6px 0 8px; }
   article .m { font-size:13px; color:var(--muted); margin-bottom:18px; padding-bottom:12px; border-bottom:1px solid var(--line); }
   article p { margin:0 0 1.05em; }
+  article h2 { font:700 21px/1.2 "Arial Narrow", "Helvetica Neue", sans-serif; color:var(--navy); text-transform:uppercase; margin:1.4em 0 .5em; }
   .row { display:flex; gap:10px; margin-top:18px; }
   .row button { background:var(--red); color:#fff; border:0; font:700 15px/1 "Arial Narrow", sans-serif; letter-spacing:.1em; text-transform:uppercase; padding:14px 16px; }
   .row .ghost { background:none; color:var(--muted); border:1px solid var(--line); }
@@ -94,7 +95,10 @@
     $("s-title").textContent = it.title || "";
     $("s-meta").textContent = [it.date, "Texas United Patriots"].filter(Boolean).join(" · ");
     var body = $("s-body"); body.textContent = "";
-    (it.paras || []).forEach(function (t) { var p = document.createElement("p"); p.textContent = t; body.appendChild(p); });
+    (it.paras || []).forEach(function (t) {
+      var h = /^## /.test(t), el = document.createElement(h ? "h2" : "p");
+      el.textContent = h ? t.slice(3) : t; body.appendChild(el);
+    });
     $("s-remove").onclick = function () { items.splice(i, 1); store(items).then(showList); };
   }
   $("back").addEventListener("click", showList);
