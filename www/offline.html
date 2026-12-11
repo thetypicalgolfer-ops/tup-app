@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#002868">
+<title>Saved stories · Texas United Patriots</title>
+<style>
+  :root { --navy:#002868; --red:#bf0a30; --ink:#1e293b; --muted:#64748b; --line:#e2e8f0; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:#f8fafc; color:var(--ink); font:400 17px/1.6 -apple-system, system-ui, "Helvetica Neue", sans-serif; -webkit-text-size-adjust:100%; }
+  header { position:sticky; top:0; z-index:2; background:var(--navy); color:#fff; padding:calc(14px + env(safe-area-inset-top)) 18px 14px; border-bottom:4px solid var(--red); display:flex; align-items:center; gap:12px; }
+  header svg { width:28px; height:28px; flex:none; }
+  header .t { flex:1; min-width:0; }
+  header b { display:block; font:700 19px/1.1 "Arial Narrow", "Helvetica Neue", sans-serif; letter-spacing:.06em; text-transform:uppercase; }
+  header small { opacity:.8; font-size:13px; }
+  header button, .back { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.55); border-radius:4px; font:600 14px/1 inherit; padding:9px 12px; }
+  .note { margin:16px; padding:14px 16px; background:#fff; border-left:5px solid var(--red); box-shadow:0 1px 3px rgba(0,0,0,.06); font-size:15px; color:#334155; }
+  ul { list-style:none; margin:0 16px 32px; padding:0; }
+  li { background:#fff; margin:0 0 12px; box-shadow:0 1px 3px rgba(0,0,0,.07); }
+  li button { all:unset; display:block; width:100%; padding:16px 16px 14px; cursor:pointer; }
+  li .h { font:700 19px/1.25 "Arial Narrow", "Helvetica Neue", sans-serif; color:var(--navy); text-transform:uppercase; letter-spacing:.01em; }
+  li .m { margin-top:6px; font-size:13px; color:var(--muted); }
+  .empty { margin:40px 24px; text-align:center; color:var(--muted); }
+  .empty b { display:block; color:var(--navy); font:700 20px/1.2 "Arial Narrow", sans-serif; text-transform:uppercase; margin-bottom:6px; }
+  article { margin:0 auto; max-width:680px; padding:20px 18px 48px; background:#fff; min-height:100vh; }
+  article h1 { font:700 28px/1.15 "Arial Narrow", "Helvetica Neue", sans-serif; color:var(--navy); text-transform:uppercase; margin:6px 0 8px; }
+  article .m { font-size:13px; color:var(--muted); margin-bottom:18px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+  article p { margin:0 0 1.05em; }
+  .row { display:flex; gap:10px; margin-top:18px; }
+  .row button { background:var(--red); color:#fff; border:0; font:700 15px/1 "Arial Narrow", sans-serif; letter-spacing:.1em; text-transform:uppercase; padding:14px 16px; }
+  .row .ghost { background:none; color:var(--muted); border:1px solid var(--line); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 62,38 98,38 69,59 80,94 50,73 20,94 31,59 2,38 38,38" fill="#fff"/></svg>
+  <div class="t"><b>Saved stories</b><small id="sub">You're offline</small></div>
+  <button type="button" id="retry">Try again</button>
+</header>
+
+<main id="list-view">
+  <p class="note">No internet right now. Your saved stories are below, and they read without a connection.</p>
+  <ul id="list"></ul>
+  <div class="empty" id="empty" hidden><b>No saved stories yet</b>When you're back online, tap <b style="display:inline;font:inherit;color:inherit;text-transform:none">Save story</b> on any article to read it here later, even without internet.</div>
+</main>
+
+<article id="story" hidden>
+  <button type="button" class="back" id="back" style="color:var(--navy);border-color:var(--line)">‹ Saved stories</button>
+  <h1 id="s-title"></h1>
+  <div class="m" id="s-meta"></div>
+  <div id="s-body"></div>
+  <div class="row"><button type="button" id="s-remove" class="ghost">Remove from saved</button></div>
+</article>
+
+<script>
+/* Offline reader for the TUP iPhone app. Stories are saved by the site's /app.js ("Save story") into the phone's
+   own storage (Capacitor Preferences, key "tup_saved"), so this page can read them with no connection.
+   Everything is rendered as text (textContent), never as HTML. */
+(function () {
+  "use strict";
+  var SITE = "https://texasunitedpatriots.org/", KEY = "tup_saved";
+  var $ = function (id) { return document.getElementById(id); };
+  var cap = window.Capacitor;
+  var native = !!(cap && cap.nativePromise);
+  function load() {
+    if (!native) { try { return Promise.resolve(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch (e) { return Promise.resolve([]); } }
+    return cap.nativePromise("Preferences", "get", { key: KEY })
+      .then(function (r) { try { return JSON.parse((r && r.value) || "[]"); } catch (e) { return []; } }, function () { return []; });
+  }
+  function store(items) {
+    var v = JSON.stringify(items);
+    if (!native) { try { localStorage.setItem(KEY, v); } catch (e) {} return Promise.resolve(); }
+    return cap.nativePromise("Preferences", "set", { key: KEY, value: v });
+  }
+  function when(ts) { try { return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } }
+  var items = [];
+  function showList() {
+    $("story").hidden = true; $("list-view").hidden = false; window.scrollTo(0, 0);
+    var ul = $("list"); ul.textContent = "";
+    $("empty").hidden = items.length > 0;
+    items.forEach(function (it, i) {
+      var li = document.createElement("li"), b = document.createElement("button");
+      var h = document.createElement("div"); h.className = "h"; h.textContent = it.title || "Saved story";
+      var m = document.createElement("div"); m.className = "m"; m.textContent = [it.date, "Saved " + when(it.savedAt)].filter(Boolean).join(" · ");
+      b.appendChild(h); b.appendChild(m); b.addEventListener("click", function () { showStory(i); });
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  function showStory(i) {
+    var it = items[i]; if (!it) return;
+    $("list-view").hidden = true; $("story").hidden = false; window.scrollTo(0, 0);
+    $("s-title").textContent = it.title || "";
+    $("s-meta").textContent = [it.date, "Texas United Patriots"].filter(Boolean).join(" · ");
+    var body = $("s-body"); body.textContent = "";
+    (it.paras || []).forEach(function (t) { var p = document.createElement("p"); p.textContent = t; body.appendChild(p); });
+    $("s-remove").onclick = function () { items.splice(i, 1); store(items).then(showList); };
+  }
+  $("back").addEventListener("click", showList);
+  $("retry").addEventListener("click", function () { location.href = SITE; });
+  // Back online by itself? Go home.
+  window.addEventListener("online", function () { location.href = SITE; });
+  load().then(function (x) { items = Array.isArray(x) ? x : []; $("sub").textContent = items.length ? items.length + " saved · You're offline" : "You're offline"; showList(); });
+})();
+</script>
+</body>
+</html>

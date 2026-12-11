@@ -1,0 +1,32 @@
+{
+  "appId": "org.texasunitedpatriots.app",
+  "appName": "TX Patriots",
+  "webDir": "www",
+  "backgroundColor": "#002868",
+  "server": {
+    "url": "https://texasunitedpatriots.org",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "preferredContentMode": "mobile",
+    "appendUserAgent": "TUPApp/1"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 900,
+      "backgroundColor": "#002868",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#002868",
+      "overlaysWebView": false
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

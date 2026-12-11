@@ -1,0 +1,24 @@
+{
+  "name": "tup-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Texas United Patriots, the iPhone app: a native Capacitor shell around texasunitedpatriots.org with native breaking-news alerts, saved stories that read offline, and the native share sheet.",
+  "scripts": {
+    "sync": "cap sync",
+    "assets": "node scripts/make-assets.mjs"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.0.0",
+    "@capacitor/preferences": "^8.0.0",
+    "@capacitor/push-notifications": "^8.0.0",
+    "@capacitor/share": "^8.0.0",
+    "@capacitor/splash-screen": "^8.0.0",
+    "@capacitor/status-bar": "^8.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0"
+  },
+  "engines": { "node": ">=22" }
+}

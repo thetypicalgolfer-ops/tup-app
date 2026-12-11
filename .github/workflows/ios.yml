@@ -1,0 +1,132 @@
+# Texas United Patriots iPhone app: built on GitHub's real Macs (no Mac needed at home).
+#
+#   simulator   Every push. Compiles the app, opens it in an iPhone simulator on the live site and screenshots it.
+#               The screenshots are saved on the run (Actions → this run → Artifacts → "simulator-screens").
+#   testflight  Only after the Apple Developer account exists AND these repo secrets are set:
+#                 APPLE_TEAM_ID      the 10-character Team ID (developer.apple.com → Membership)
+#                 ASC_KEY_ID         App Store Connect API key ID (Users and Access → Integrations → App Store Connect API)
+#                 ASC_ISSUER_ID      that page's Issuer ID
+#                 ASC_KEY_P8         the full text of the downloaded AuthKey_XXXX.p8 file
+#               It signs automatically with that key and uploads the build to TestFlight. It never submits for review.
+#               Until the secrets exist it says so and stops, green.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Sync iOS
+        run: npx cap sync ios
+      - name: Build for the simulator (no signing)
+        run: |
+          xcodebuild -version
+          xcodebuild build \
+            -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | tail -40
+          test -d build/Build/Products/Debug-iphonesimulator/App.app
+      - name: Open it in an iPhone simulator and screenshot
+        run: |
+          set -e
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];c=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')];print(c[-1]['udid'])")
+          echo "simulator: $DEV"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$DEV" org.texasunitedpatriots.app
+          mkdir -p shots
+          sleep 20; xcrun simctl io "$DEV" screenshot shots/1-home.png
+          sleep 15; xcrun simctl io "$DEV" screenshot shots/2-home-later.png
+          # Offline: cut the simulator's network by relaunching into the error page is not possible on CI, so just
+          # prove the bundled offline reader is inside the app.
+          APP=$(xcrun simctl get_app_container "$DEV" org.texasunitedpatriots.app app)
+          ls -la "$APP/public"
+          test -f "$APP/public/offline.html"
+          xcrun simctl spawn "$DEV" log show --last 2m --predicate 'eventMessage CONTAINS "⚡️"' --style compact | tail -40 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screens
+          path: shots/
+
+  testflight:
+    needs: simulator
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Waiting on the Apple account?
+        id: gate
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::notice::TestFlight upload skipped: the Apple Developer account secrets are not set yet."
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'yes'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ready == 'yes'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install + sync
+        if: steps.gate.outputs.ready == 'yes'
+        run: npm ci --no-audit --no-fund && npx cap sync ios
+      - name: Archive (signed automatically with the App Store Connect key)
+        if: steps.gate.outputs.ready == 'yes'
+        run: |
+          set -e
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/TUP.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" | tail -40
+      - name: Upload to TestFlight
+        if: steps.gate.outputs.ready == 'yes'
+        run: |
+          set -e
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/TUP.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
+          rm -f "$KEY"
